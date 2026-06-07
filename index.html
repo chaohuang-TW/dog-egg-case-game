@@ -495,7 +495,7 @@
 
       .sequence-card {
         display: grid;
-        grid-template-columns: auto 1fr;
+        grid-template-columns: auto 1fr auto;
         align-items: center;
         gap: 10px;
         cursor: grab;
@@ -517,6 +517,45 @@
         box-shadow: 0 12px 24px rgba(63, 127, 174, 0.2);
         transform: scale(0.99);
         opacity: 0.74;
+      }
+
+      .sequence-card.good {
+        border-color: var(--green);
+        background: #e8f5ed;
+      }
+
+      .sequence-card.bad {
+        border-color: var(--red);
+        background: #fff0ec;
+      }
+
+      .sequence-card.is-answered {
+        cursor: default;
+      }
+
+      .sequence-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .sequence-actions button {
+        display: grid;
+        place-items: center;
+        width: 38px;
+        height: 32px;
+        border: 2px solid #d5e3e2;
+        border-radius: 8px;
+        color: var(--ink);
+        background: #fff;
+        font-size: 1rem;
+        font-weight: 950;
+        line-height: 1;
+      }
+
+      .sequence-actions button:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
       }
 
       .feedback {
@@ -984,7 +1023,7 @@
         scoreLabel.textContent = `${state.stars} 分`;
         progressFill.style.width = `${((state.progress[stage.id] || state.questionIndex) / stage.questions.length) * 100}%`;
         promptBox.textContent = question.text;
-        feedback.textContent = question.type === "seq" ? "拖拉卡片調整順序，完成後按「檢查答案」。" : "選出最合理的答案。";
+        feedback.textContent = question.type === "seq" ? "用卡片右側箭頭調整順序，也可以拖拉；完成後按「檢查答案」。" : "選出最合理的答案。";
         feedback.className = "feedback";
         nextButton.disabled = true;
         checkButton.hidden = question.type !== "seq";
@@ -1073,8 +1112,16 @@
         card.className = "sequence-card";
         card.draggable = true;
         card.dataset.index = index;
-        card.innerHTML = `<strong>${index + 1}</strong><span>${escapeHtml(text)}</span>`;
+        card.innerHTML = `
+          <strong>${index + 1}</strong>
+          <span>${escapeHtml(text)}</span>
+          <span class="sequence-actions" aria-label="調整順序">
+            <button type="button" aria-label="上移「${escapeHtml(text)}」" ${index === 0 ? "disabled" : ""}>▲</button>
+            <button type="button" aria-label="下移「${escapeHtml(text)}」" ${index === state.sequence.length - 1 ? "disabled" : ""}>▼</button>
+          </span>
+        `;
         card.addEventListener("dragstart", () => {
+          if (state.answered) return;
           draggedIndex = index;
           card.classList.add("is-dragging");
         });
@@ -1085,19 +1132,31 @@
         card.addEventListener("dragover", (event) => event.preventDefault());
         card.addEventListener("drop", (event) => {
           event.preventDefault();
+          if (state.answered) return;
           const targetIndex = Number(card.dataset.index);
           if (draggedIndex === null || draggedIndex === targetIndex) return;
           const [moved] = state.sequence.splice(draggedIndex, 1);
           state.sequence.splice(targetIndex, 0, moved);
           redrawSequence();
         });
-        card.addEventListener("click", () => {
-          if (state.sequence.length < 2) return;
-          const next = (index + 1) % state.sequence.length;
-          [state.sequence[index], state.sequence[next]] = [state.sequence[next], state.sequence[index]];
-          redrawSequence();
+        const actionButtons = card.querySelectorAll(".sequence-actions button");
+        actionButtons[0].addEventListener("click", (event) => {
+          event.stopPropagation();
+          moveSequence(index, -1);
+        });
+        actionButtons[1].addEventListener("click", (event) => {
+          event.stopPropagation();
+          moveSequence(index, 1);
         });
         return card;
+      }
+
+      function moveSequence(index, delta) {
+        if (state.answered) return;
+        const next = index + delta;
+        if (next < 0 || next >= state.sequence.length) return;
+        [state.sequence[index], state.sequence[next]] = [state.sequence[next], state.sequence[index]];
+        redrawSequence();
       }
 
       function redrawSequence() {
@@ -1111,9 +1170,10 @@
         const question = currentQuestion();
         const correct = question.correct.every((item, index) => state.sequence[index] === item);
         if (correct) {
-          [...playArea.querySelectorAll(".sequence-card")].forEach((card) => card.classList.add("good"));
+          [...playArea.querySelectorAll(".sequence-card")].forEach((card) => card.classList.add("good", "is-answered"));
           markCorrect(question);
         } else {
+          [...playArea.querySelectorAll(".sequence-card")].forEach((card) => card.classList.add("bad"));
           markWrong(question);
         }
       }
